@@ -5,7 +5,7 @@ import cv from "../data/cv.json";
 
 const GH_USER = "ankitkothe2119";
 const GH_AVATAR = "https://avatars.githubusercontent.com/u/135228960?v=4";
-const REFRESH_MS = 10 * 60 * 1000; // GitHub data refresh every 10 minutes
+const REFRESH_MS = 10 * 60 * 1000;
 const HOSTED_INITIAL_COUNT = 5;
 const links = {
   linkedin: "https://www.linkedin.com/in/ankiitkothe?utm_source=share_via&utm_content=profile&utm_medium=member_android",
@@ -25,11 +25,45 @@ const EVENT_TEXT = { PushEvent: "Pushed commits to", CreateEvent: "Created", Wat
 const LANG_COLORS = ["#f472b6", "#22d3ee", "#fbbf24", "#a78bfa", "#34d399", "#fb7185", "#60a5fa"];
 const GLOW_COLORS = ["pink", "cyan", "amber", "violet", "green"];
 
-function getHostname(url) {
+// Web hosting platforms. A link on these domains is treated as a real deployed website and gets priority.
+const HOSTING_DOMAINS = [
+  "netlify.app", "vercel.app", "onrender.com", "render.com", "github.io", "web.app",
+  "firebaseapp.com", "pages.dev", "herokuapp.com", "railway.app", "fly.dev", "surge.sh",
+  "streamlit.app", "hf.space", "glitch.me", "replit.app", "pythonanywhere.com",
+  "azurewebsites.net", "run.app",
+];
+
+// Docs, tools and non-portfolio sites. These are never shown as live projects.
+const NON_LIVE_HOSTS = [
+  "github.com", "linkedin.com", "npmjs.com", "nodejs.org", "shields.io", "google.com",
+  "nextjs.org", "vercel.com", "netlify.com", "react.dev", "reactjs.org", "tailwindcss.com",
+  "typescriptlang.org", "firebase.google.com", "mongodb.com", "python.org", "pypi.org",
+  "docker.com", "kubernetes.io", "helm.sh", "argoproj.io", "opentelemetry.io",
+  "fastapi.tiangolo.com", "swc.rs", "developer.mozilla.org", "medium.com",
+];
+
+function matchesDomain(host, domain) {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+function isLiveUrl(url) {
   try {
-    return new URL(url).hostname.replace(/^www\./, "");
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "localhost" || host.startsWith("127.") || !host.includes(".")) return false;
+    if (host.startsWith("docs.") || host.startsWith("developer.")) return false;
+    return !NON_LIVE_HOSTS.some((blocked) => matchesDomain(host, blocked));
   } catch {
-    return "";
+    return false;
+  }
+}
+
+// Hosting links come first (rank 0), other live links after (rank 1).
+function hostingRank(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    return HOSTING_DOMAINS.some((domain) => matchesDomain(host, domain)) ? 0 : 1;
+  } catch {
+    return 1;
   }
 }
 
@@ -80,27 +114,25 @@ export default function Home() {
     .sort((a, b) => b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at))
     .slice(0, 6), [repos]);
 
-  // One card per unique live URL, so the same site linked from many READMEs shows only once.
-  const hostedProjects = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    repos.forEach((repo) => {
-      (repo.hostedLinks || []).forEach((url, index) => {
-        const key = url.replace(/\/+$/, "").toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
-        const host = getHostname(url);
-        list.push({
-          id: key,
-          name: index === 0 ? repo.name : `${repo.name} · ${host}`,
-          description: repo.description || `Live site on ${host}`,
-          language: repo.language,
-          url,
-        });
-      });
-    });
-    return list.sort((a, b) => a.name.localeCompare(b.name));
-  }, [repos]);
+  // One card per repository. Web hosting links are preferred over other live links.
+  const hostedProjects = useMemo(() => repos
+    .map((repo) => {
+      const candidates = [repo.homepage, ...(repo.hostedLinks || [])]
+        .filter((url) => typeof url === "string" && isLiveUrl(url.trim()))
+        .map((url) => url.trim())
+        .sort((a, b) => hostingRank(a) - hostingRank(b));
+      const url = candidates[0];
+      if (!url) return null;
+      return {
+        id: repo.id,
+        name: repo.name,
+        description: repo.description || "Live project website.",
+        language: repo.language,
+        url,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name)), [repos]);
 
   const visibleHosted = showAllHosted ? hostedProjects : hostedProjects.slice(0, HOSTED_INITIAL_COUNT);
   const hiddenCount = hostedProjects.length - HOSTED_INITIAL_COUNT;
@@ -153,7 +185,7 @@ export default function Home() {
                 {showAllHosted ? "Show less" : `Show more (${hiddenCount} more)`}
               </button>
             </div>}
-          </> : <p className="muted">{loading ? "Loading live projects…" : "No live project links found yet. Add a live website link in a repo's README or homepage to show it here."}</p>}
+          </> : <p className="muted">{loading ? "Loading live projects…" : "No live projects found yet."}</p>}
         </section>
 
         <section id="github" className="section container"><h2><span className="grad-text">GitHub</span> live</h2>
