@@ -177,7 +177,7 @@ export default function Home() {
         <section id="hosted" className="section container"><h2><span className="grad-text">Live</span> projects</h2>
           {hostedProjects.length > 0 ? <>
             <div className="grid">{visibleHosted.map((project, i) => <a key={project.id} className={`card glow-${GLOW_COLORS[i % GLOW_COLORS.length]}`} href={project.url} target="_blank" rel="noopener noreferrer" aria-label={`Open live project ${project.name}`}>
-              <h3>{project.name}</h3><p>{project.description}</p>
+              <h3 style={{ overflowWrap: "anywhere", wordBreak: "break-word" }} title={project.name}>{project.name}</h3><p>{project.description}</p>
               <div className="tags">{project.language && <span className="tag">{project.language}</span>}<span className="tag tag-cyan">↗ Open live site</span></div>
             </a>)}</div>
             {hiddenCount > 0 && <div style={{ display: "flex", justifyContent: "center", marginTop: "24px" }}>
