@@ -18,8 +18,29 @@ const projects = [
   { title: "RAG Knowledge Assistant", description: "Focused document Q&A with retrieval evaluation and source-grounded answers.", tags: ["RAG", "Retrieval", "LLM"], source: "Adapted from infiniflow/ragflow (Apache 2.0)", color: "violet" },
   { title: "Full-Stack API & Web Application", description: "Customized API and React UI, added role-based functionality, validation and tests.", tags: ["FastAPI", "React", "Role-based access"], source: "Adapted from fastapi/full-stack-fastapi-template (MIT)", color: "green" },
 ];
+
 const EVENT_TEXT = { PushEvent: "Pushed commits to", CreateEvent: "Created", WatchEvent: "Starred", ForkEvent: "Forked", IssuesEvent: "Issue activity in", PullRequestEvent: "Pull request in" };
 const LANG_COLORS = ["#f472b6", "#22d3ee", "#fbbf24", "#a78bfa", "#34d399", "#fb7185", "#60a5fa"];
+
+function decodeBase64Utf8(encoded) {
+  try {
+    return decodeURIComponent(Array.from(atob(encoded.replace(/\n/g, "")))
+      .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, "0")}`)
+      .join(""));
+  } catch {
+    return "";
+  }
+}
+
+function findHostedLinks(markdown) {
+  if (!markdown) return [];
+  const urls = markdown.match(/https?:\/\/[^\s<>)\]"']+/gi) || [];
+  const ignored = ["github.com", "linkedin.com", "npmjs.com", "nodejs.org", "shields.io", "docs.", "developer."];
+  return [...new Set(urls.map((url) => url.replace(/[.,;!?]+$/, "")).filter((url) => {
+    const value = url.toLowerCase();
+    return /^https?:\/\//i.test(value) && !ignored.some((part) => value.includes(part));
+  }))];
+}
 
 function useGithub() {
   const [profile, setProfile] = useState(null);
@@ -46,8 +67,28 @@ function useGithub() {
         ]);
 
         if (cancelled) return;
+        const publicRepos = Array.isArray(repoData) ? repoData.filter((repo) => !repo.fork) : [];
+
+        const hostedRepos = await Promise.all(publicRepos.map(async (repo) => {
+          const links = [];
+          if (typeof repo.homepage === "string" && /^https?:\/\//i.test(repo.homepage.trim())) {
+            links.push(repo.homepage.trim());
+          }
+
+          try {
+            const readme = await fetchJson(`https://api.github.com/repos/${GH_USER}/${repo.name}/readme`);
+            links.push(...findHostedLinks(decodeBase64Utf8(readme.content || "")));
+          } catch {
+            // Repositories without a README or README API access keep their homepage link.
+          }
+
+          const uniqueLinks = [...new Set(links)].filter((url) => /^https?:\/\//i.test(url));
+          return uniqueLinks.length ? { ...repo, hostedLinks: uniqueLinks } : repo;
+        }));
+
+        if (cancelled) return;
         setProfile(profileData);
-        setRepos(Array.isArray(repoData) ? repoData.filter((repo) => !repo.fork) : []);
+        setRepos(hostedRepos);
         setEvents(Array.isArray(eventData) ? eventData : []);
         setError("");
       } catch (err) {
@@ -70,8 +111,15 @@ export default function Home() {
   const topRepos = useMemo(() => [...repos]
     .sort((a, b) => b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at))
     .slice(0, 6), [repos]);
-  const hostedRepos = useMemo(() => repos
-    .filter((repo) => typeof repo.homepage === "string" && /^https?:\/\//i.test(repo.homepage.trim()))
+  const hostedProjects = useMemo(() => repos
+    .filter((repo) => Array.isArray(repo.hostedLinks) && repo.hostedLinks.length)
+    .flatMap((repo) => repo.hostedLinks.map((url, index) => ({
+      id: `${repo.id}-${index}`,
+      name: index === 0 ? repo.name : `${repo.name} project link ${index + 1}`,
+      description: repo.description || "Visit the live project website.",
+      language: repo.language,
+      url,
+    })))
     .sort((a, b) => a.name.localeCompare(b.name)), [repos]);
   const langBreakdown = useMemo(() => {
     const counts = {};
@@ -109,12 +157,11 @@ export default function Home() {
             <p className="source">{project.source}</p>
           </article>)}</div>
 
-          {hostedRepos.length > 0 && <div className="hosted-projects">
+          {hostedProjects.length > 0 && <div className="hosted-projects">
             <h2><span className="grad-text">Hosted projects</span></h2>
-            <p className="muted small">Links are fetched from repository README files or GitHub homepage settings.</p>
-            <div className="grid">{hostedRepos.map((repo, i) => <a key={repo.id} className={`card glow-${["pink", "cyan", "amber", "violet", "green"][i % 5]}`} href={repo.homepage.trim()} target="_blank" rel="noopener noreferrer" aria-label={`Visit live website for ${repo.name}`}>
-              <h3>{repo.name}</h3><p>{repo.description || "Visit the live project website."}</p>
-              <div className="tags">{repo.language && <span className="tag">{repo.language}</span>}<span className="tag tag-cyan">↗ Visit live project</span></div>
+            <div className="grid">{hostedProjects.map((project, i) => <a key={project.id} className={`card glow-${["pink", "cyan", "amber", "violet", "green"][i % 5]}`} href={project.url} target="_blank" rel="noopener noreferrer" aria-label={`Visit live website for ${project.name}`}>
+              <h3>{project.name}</h3><p>{project.description}</p>
+              <div className="tags">{project.language && <span className="tag">{project.language}</span>}<span className="tag tag-cyan">↗ Visit live project</span></div>
             </a>)}</div>
           </div>}
         </section>
