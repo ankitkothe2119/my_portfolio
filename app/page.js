@@ -30,15 +30,25 @@ function useGithub() {
 
   useEffect(() => {
     let cancelled = false;
+
+    async function fetchJson(url) {
+      const response = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
+      if (!response.ok) throw new Error(`GitHub request failed (${response.status})`);
+      return response.json();
+    }
+
     async function load() {
       try {
-        const response = await fetch("/api/github");
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "GitHub data could not be loaded.");
+        const [profileData, repoData, eventData] = await Promise.all([
+          fetchJson(`https://api.github.com/users/${GH_USER}`),
+          fetchJson(`https://api.github.com/users/${GH_USER}/repos?sort=pushed&per_page=100`),
+          fetchJson(`https://api.github.com/users/${GH_USER}/events/public?per_page=10`),
+        ]);
+
         if (cancelled) return;
-        setProfile(data.profile || null);
-        setRepos(Array.isArray(data.repos) ? data.repos : []);
-        setEvents(Array.isArray(data.events) ? data.events : []);
+        setProfile(profileData);
+        setRepos(Array.isArray(repoData) ? repoData.filter((repo) => !repo.fork) : []);
+        setEvents(Array.isArray(eventData) ? eventData : []);
         setError("");
       } catch (err) {
         if (!cancelled) setError(err.message || "GitHub data could not be loaded.");
@@ -46,6 +56,7 @@ function useGithub() {
         if (!cancelled) setLoading(false);
       }
     }
+
     load();
     return () => { cancelled = true; };
   }, []);
