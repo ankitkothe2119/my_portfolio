@@ -4,50 +4,29 @@ export const dynamic = "force-dynamic";
 
 const GH_USER = "ankitkothe2119";
 
-async function githubFetch(url) {
+export async function GET() {
   const headers = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "portfolio-app",
   };
-  const token = process.env.GITHUB_TOKEN;
-  if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(url, {
-    headers,
-    cache: "no-store",
-  });
+  if (process.env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
 
-  return response;
-}
-
-export async function GET() {
   try {
     const [profileRes, reposRes, eventsRes] = await Promise.all([
-      githubFetch(`https://api.github.com/users/${GH_USER}`),
-      githubFetch(`https://api.github.com/users/${GH_USER}/repos?sort=pushed&per_page=100`),
-      githubFetch(`https://api.github.com/users/${GH_USER}/events/public?per_page=10`),
+      fetch(`https://api.github.com/users/${GH_USER}`, { headers, cache: "no-store" }),
+      fetch(`https://api.github.com/users/${GH_USER}/repos?sort=pushed&per_page=100`, { headers, cache: "no-store" }),
+      fetch(`https://api.github.com/users/${GH_USER}/events/public?per_page=10`, { headers, cache: "no-store" }),
     ]);
 
     if (!profileRes.ok || !reposRes.ok) {
-      const failed = !profileRes.ok ? profileRes : reposRes;
-      const status = failed.status;
-
-      let detail = "";
-      try {
-        detail = (await failed.json())?.message || "";
-      } catch {}
-
+      const status = reposRes.status || profileRes.status;
       return NextResponse.json(
-        {
-          error: `GitHub request failed (${status})`,
-          detail,
-          tokenConfigured: Boolean(process.env.GITHUB_TOKEN),
-        },
-        {
-          status: status === 403 || status === 429 ? 503 : 502,
-          headers: { "Cache-Control": "no-store, max-age=0" },
-        }
+        { error: `GitHub API request failed (${status})` },
+        { status: status === 403 || status === 429 ? 503 : 502 }
       );
     }
 
@@ -57,18 +36,17 @@ export async function GET() {
       eventsRes.ok ? eventsRes.json() : Promise.resolve([]),
     ]);
 
+    return NextResponse.json({
+      profile,
+      repos: Array.isArray(allRepos) ? allRepos.filter((repo) => !repo.fork) : [],
+      events: Array.isArray(events) ? events : [],
+    }, {
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    });
+  } catch (error) {
     return NextResponse.json(
-      {
-        profile,
-        repos: Array.isArray(allRepos) ? allRepos.filter((repo) => !repo.fork) : [],
-        events: Array.isArray(events) ? events : [],
-      },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
-    );
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to contact GitHub API", tokenConfigured: Boolean(process.env.GITHUB_TOKEN) },
-      { status: 502, headers: { "Cache-Control": "no-store, max-age=0" } }
+      { error: "Unable to contact GitHub API" },
+      { status: 502 }
     );
   }
 }
