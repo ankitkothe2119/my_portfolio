@@ -258,7 +258,7 @@ export default function Home() {
 
           {hostedRepos.length > 0 && (
             <div className="hosted-projects">
-              <h3>Hosted projects</h3>
+              <h2><span className="grad-text">Hosted projects</span></h2>
               <p className="muted small">Links are fetched from repository README files or GitHub homepage settings.</p>
               <div className="grid">
                 {hostedRepos.map((repo, i) => (
