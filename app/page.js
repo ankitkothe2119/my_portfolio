@@ -143,7 +143,6 @@ export default function Home() {
         </section>
 
         <section id="hosted" className="section container"><h2><span className="grad-text">Live</span> projects</h2>
-          <p className="muted">Projects deployed on the web. Click any card to open the live site. New projects appear here automatically.</p>
           {hostedProjects.length > 0 ? <>
             <div className="grid">{visibleHosted.map((project, i) => <a key={project.id} className={`card glow-${GLOW_COLORS[i % GLOW_COLORS.length]}`} href={project.url} target="_blank" rel="noopener noreferrer" aria-label={`Open live project ${project.name}`}>
               <h3>{project.name}</h3><p>{project.description}</p>
