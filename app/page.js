@@ -22,26 +22,6 @@ const projects = [
 const EVENT_TEXT = { PushEvent: "Pushed commits to", CreateEvent: "Created", WatchEvent: "Starred", ForkEvent: "Forked", IssuesEvent: "Issue activity in", PullRequestEvent: "Pull request in" };
 const LANG_COLORS = ["#f472b6", "#22d3ee", "#fbbf24", "#a78bfa", "#34d399", "#fb7185", "#60a5fa"];
 
-function decodeBase64Utf8(encoded) {
-  try {
-    return decodeURIComponent(Array.from(atob(encoded.replace(/\n/g, "")))
-      .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, "0")}`)
-      .join(""));
-  } catch {
-    return "";
-  }
-}
-
-function findHostedLinks(markdown) {
-  if (!markdown) return [];
-  const urls = markdown.match(/https?:\/\/[^\s<>)\]"']+/gi) || [];
-  const ignored = ["github.com", "linkedin.com", "npmjs.com", "nodejs.org", "shields.io", "docs.", "developer."];
-  return [...new Set(urls.map((url) => url.replace(/[.,;!?]+$/, "")).filter((url) => {
-    const value = url.toLowerCase();
-    return /^https?:\/\//i.test(value) && !ignored.some((part) => value.includes(part));
-  }))];
-}
-
 function useGithub() {
   const [profile, setProfile] = useState(null);
   const [repos, setRepos] = useState([]);
@@ -52,44 +32,15 @@ function useGithub() {
   useEffect(() => {
     let cancelled = false;
 
-    async function fetchJson(url) {
-      const response = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
-      if (!response.ok) throw new Error(`GitHub request failed (${response.status})`);
-      return response.json();
-    }
-
     async function load() {
       try {
-        const [profileData, repoData, eventData] = await Promise.all([
-          fetchJson(`https://api.github.com/users/${GH_USER}`),
-          fetchJson(`https://api.github.com/users/${GH_USER}/repos?sort=pushed&per_page=100`),
-          fetchJson(`https://api.github.com/users/${GH_USER}/events/public?per_page=10`),
-        ]);
-
+        const response = await fetch("/api/github", { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `GitHub request failed (${response.status})`);
         if (cancelled) return;
-        const publicRepos = Array.isArray(repoData) ? repoData.filter((repo) => !repo.fork) : [];
-
-        const hostedRepos = await Promise.all(publicRepos.map(async (repo) => {
-          const links = [];
-          if (typeof repo.homepage === "string" && /^https?:\/\//i.test(repo.homepage.trim())) {
-            links.push(repo.homepage.trim());
-          }
-
-          try {
-            const readme = await fetchJson(`https://api.github.com/repos/${GH_USER}/${repo.name}/readme`);
-            links.push(...findHostedLinks(decodeBase64Utf8(readme.content || "")));
-          } catch {
-            // Repositories without a README or README API access keep their homepage link.
-          }
-
-          const uniqueLinks = [...new Set(links)].filter((url) => /^https?:\/\//i.test(url));
-          return uniqueLinks.length ? { ...repo, hostedLinks: uniqueLinks } : repo;
-        }));
-
-        if (cancelled) return;
-        setProfile(profileData);
-        setRepos(hostedRepos);
-        setEvents(Array.isArray(eventData) ? eventData : []);
+        setProfile(data.profile);
+        setRepos(Array.isArray(data.repos) ? data.repos : []);
+        setEvents(Array.isArray(data.events) ? data.events : []);
         setError("");
       } catch (err) {
         if (!cancelled) setError(err.message || "GitHub data could not be loaded.");
