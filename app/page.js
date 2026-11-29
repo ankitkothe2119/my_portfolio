@@ -52,7 +52,6 @@ const projects = [
 ];
 
 const experience = cv.experience;
-
 const skills = cv.skills;
 
 const EVENT_TEXT = {
@@ -66,6 +65,36 @@ const EVENT_TEXT = {
 
 const LANG_COLORS = ["#f472b6", "#22d3ee", "#fbbf24", "#a78bfa", "#34d399", "#fb7185", "#60a5fa"];
 
+function decodeGitHubContent(data) {
+  if (!data?.content) return "";
+  try {
+    return atob(data.content.replace(/\n/g, ""));
+  } catch {
+    return "";
+  }
+}
+
+function extractHostedLink(readme, homepage) {
+  const urls = [];
+  if (typeof homepage === "string" && /^https?:\/\//i.test(homepage.trim())) {
+    urls.push(homepage.trim());
+  }
+  if (readme) {
+    const matches = readme.match(/https?:\/\/[^\s<>)\]"']+/gi) || [];
+    urls.push(...matches.map((url) => url.replace(/[.,;!?]+$/, "")));
+  }
+
+  return urls.find((url) => {
+    const value = url.toLowerCase();
+    return !value.includes("github.com/")
+      && !value.includes("linkedin.com/")
+      && !value.includes("npmjs.com/")
+      && !value.includes("nodejs.org/")
+      && !value.includes("docs.")
+      && !value.includes("developer.");
+  }) || null;
+}
+
 function useGithub() {
   const [profile, setProfile] = useState(null);
   const [repos, setRepos] = useState([]);
@@ -73,6 +102,7 @@ function useGithub() {
 
   useEffect(() => {
     let cancelled = false;
+
     async function load() {
       try {
         const [u, r, e] = await Promise.all([
@@ -80,18 +110,38 @@ function useGithub() {
           fetch(`https://api.github.com/users/${GH_USER}/repos?sort=pushed&per_page=100`).then((res) => res.json()),
           fetch(`https://api.github.com/users/${GH_USER}/events/public?per_page=10`).then((res) => res.json()),
         ]);
+
         if (cancelled) return;
+        const publicRepos = Array.isArray(r) ? r.filter((repo) => !repo.fork) : [];
         setProfile(u);
-        setRepos(Array.isArray(r) ? r.filter((x) => !x.fork) : []);
+        setRepos(publicRepos);
         setEvents(Array.isArray(e) ? e : []);
-      } catch (err) {
+
+        const detailedRepos = await Promise.all(publicRepos.map(async (repo) => {
+          try {
+            const response = await fetch(
+              `https://api.github.com/repos/${GH_USER}/${repo.name}/readme`,
+              { headers: { Accept: "application/vnd.github+json" } }
+            );
+            if (!response.ok) return repo;
+
+            const readmeData = await response.json();
+            const readme = decodeGitHubContent(readmeData);
+            const hostedUrl = extractHostedLink(readme, repo.homepage);
+            return hostedUrl ? { ...repo, homepage: hostedUrl } : repo;
+          } catch {
+            return repo;
+          }
+        }));
+
+        if (!cancelled) setRepos(detailedRepos);
+      } catch {
         /* offline or rate-limited: static content still renders */
       }
     }
+
     load();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, []);
 
   return { profile, repos, events };
@@ -102,30 +152,33 @@ export default function Home() {
   const year = new Date().getFullYear();
 
   const topRepos = useMemo(
-    () =>
-      [...repos]
-        .sort((a, b) => b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at))
-        .slice(0, 6),
+    () => [...repos]
+      .sort((a, b) => b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at))
+      .slice(0, 6),
     [repos]
   );
 
   const hostedRepos = useMemo(
     () => repos
-      .filter((repo) => typeof repo.homepage === "string" && repo.homepage.trim())
+      .filter((repo) => typeof repo.homepage === "string" && /^https?:\/\//i.test(repo.homepage.trim()))
       .sort((a, b) => a.name.localeCompare(b.name)),
     [repos]
   );
 
   const langBreakdown = useMemo(() => {
     const counts = {};
-    repos.forEach((r) => {
-      if (r.language) counts[r.language] = (counts[r.language] || 0) + 1;
+    repos.forEach((repo) => {
+      if (repo.language) counts[repo.language] = (counts[repo.language] || 0) + 1;
     });
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
     return Object.entries(counts)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 7)
-      .map(([name, n], i) => ({ name, pct: total ? Math.round((n / total) * 100) : 0, color: LANG_COLORS[i] }));
+      .map(([name, count], i) => ({
+        name,
+        pct: total ? Math.round((count / total) * 100) : 0,
+        color: LANG_COLORS[i],
+      }));
   }, [repos]);
 
   return (
@@ -161,8 +214,7 @@ export default function Home() {
                 I build and automate reliable cloud infrastructure.
               </h1>
               <p className="lead">
-                {profile?.bio ||
-                  "MCA candidate at DAVV, Indore (CGPA 9.00). CI/CD, GitOps, containers and observability, plus hands-on troubleshooting of hardware, networks and operating systems."}
+                {profile?.bio || "MCA candidate at DAVV, Indore (CGPA 9.00). CI/CD, GitOps, containers and observability, plus hands-on troubleshooting of hardware, networks and operating systems."}
               </p>
               {profile?.location && <p className="muted small">📍 {profile.location}</p>}
               <div className="actions">
@@ -190,15 +242,16 @@ export default function Home() {
 
         <section id="projects" className="section container">
           <h2><span className="grad-text">Projects</span></h2>
+
           <div className="grid">
-            {projects.map((p) => (
-              <article className={`card glow-${p.color}`} key={p.title}>
-                <h3>{p.title}</h3>
-                <p>{p.description}</p>
+            {projects.map((project) => (
+              <article className={`card glow-${project.color}`} key={project.title}>
+                <h3>{project.title}</h3>
+                <p>{project.description}</p>
                 <div className="tags">
-                  {p.tags.map((t) => <span key={t} className={`tag tag-${p.color}`}>{t}</span>)}
+                  {project.tags.map((tag) => <span key={tag} className={`tag tag-${project.color}`}>{tag}</span>)}
                 </div>
-                <p className="source">{p.source}</p>
+                <p className="source">{project.source}</p>
               </article>
             ))}
           </div>
@@ -206,7 +259,7 @@ export default function Home() {
           {hostedRepos.length > 0 && (
             <div className="hosted-projects">
               <h3>Hosted projects</h3>
-              <p className="muted small">Open a project to visit its live website.</p>
+              <p className="muted small">Links are fetched from repository README files or GitHub homepage settings.</p>
               <div className="grid">
                 {hostedRepos.map((repo, i) => (
                   <a
@@ -238,7 +291,7 @@ export default function Home() {
               <div className="stat"><b>{profile.public_repos}</b><span>Public repos</span></div>
               <div className="stat"><b>{profile.followers}</b><span>Followers</span></div>
               <div className="stat"><b>{profile.following}</b><span>Following</span></div>
-              <div className="stat"><b>{repos.reduce((s, r) => s + r.stargazers_count, 0)}</b><span>Total stars</span></div>
+              <div className="stat"><b>{repos.reduce((sum, repo) => sum + repo.stargazers_count, 0)}</b><span>Total stars</span></div>
             </div>
           )}
 
@@ -246,13 +299,13 @@ export default function Home() {
             <div className="panel">
               <h3>Languages across repos</h3>
               <div className="lang-bar">
-                {langBreakdown.map((l) => (
-                  <span key={l.name} style={{ width: `${l.pct}%`, background: l.color }} title={`${l.name} ${l.pct}%`} />
+                {langBreakdown.map((language) => (
+                  <span key={language.name} style={{ width: `${language.pct}%`, background: language.color }} title={`${language.name} ${language.pct}%`} />
                 ))}
               </div>
               <div className="lang-legend">
-                {langBreakdown.map((l) => (
-                  <span key={l.name}><i style={{ background: l.color }} />{l.name} {l.pct}%</span>
+                {langBreakdown.map((language) => (
+                  <span key={language.name}><i style={{ background: language.color }} />{language.name} {language.pct}%</span>
                 ))}
               </div>
             </div>
@@ -260,15 +313,15 @@ export default function Home() {
 
           <div className="grid">
             {topRepos.length === 0 && <p className="muted">Loading repositories from GitHub…</p>}
-            {topRepos.map((r, i) => (
-              <a key={r.id} href={r.html_url} target="_blank" rel="noopener noreferrer" className={`card repo glow-${["pink", "cyan", "amber", "violet", "green", "pink"][i % 6]}`}>
-                <h3>{r.name}</h3>
-                <p>{r.description || "No description provided."}</p>
+            {topRepos.map((repo, i) => (
+              <a key={repo.id} href={repo.html_url} target="_blank" rel="noopener noreferrer" className={`card repo glow-${["pink", "cyan", "amber", "violet", "green", "pink"][i % 6]}`}>
+                <h3>{repo.name}</h3>
+                <p>{repo.description || "No description provided."}</p>
                 <div className="tags">
-                  {r.language && <span className="tag">{r.language}</span>}
-                  <span className="tag">★ {r.stargazers_count}</span>
-                  <span className="tag">Updated {new Date(r.pushed_at).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}</span>
-                  {(r.topics || []).slice(0, 3).map((t) => <span key={t} className="tag tag-cyan">{t}</span>)}
+                  {repo.language && <span className="tag">{repo.language}</span>}
+                  <span className="tag">★ {repo.stargazers_count}</span>
+                  <span className="tag">Updated {new Date(repo.pushed_at).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}</span>
+                  {(repo.topics || []).slice(0, 3).map((topic) => <span key={topic} className="tag tag-cyan">{topic}</span>)}
                 </div>
               </a>
             ))}
@@ -278,11 +331,11 @@ export default function Home() {
             <div className="panel">
               <h3>Recent activity</h3>
               <ul className="activity">
-                {events.map((ev) => (
-                  <li key={ev.id}>
-                    <span className="ev-type">{EVENT_TEXT[ev.type] || "Activity in"}</span>{" "}
-                    <a href={`https://github.com/${ev.repo.name}`} target="_blank" rel="noopener noreferrer">{ev.repo.name}</a>
-                    <span className="period"> · {new Date(ev.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+                {events.map((event) => (
+                  <li key={event.id}>
+                    <span className="ev-type">{EVENT_TEXT[event.type] || "Activity in"}</span>{" "}
+                    <a href={`https://github.com/${event.repo.name}`} target="_blank" rel="noopener noreferrer">{event.repo.name}</a>
+                    <span className="period"> · {new Date(event.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
                   </li>
                 ))}
               </ul>
@@ -292,24 +345,24 @@ export default function Home() {
 
         <section id="experience" className="section container">
           <h2><span className="grad-text">Experience</span></h2>
-          {experience.map((e) => (
-            <div className="job" key={e.role + e.period}>
+          {experience.map((item) => (
+            <div className="job" key={item.role + item.period}>
               <div className="job-head">
-                <h3>{e.role}</h3>
-                <span className="period">{e.period}</span>
+                <h3>{item.role}</h3>
+                <span className="period">{item.period}</span>
               </div>
-              <p className="org">{e.org}</p>
-              <ul>{e.points.map((pt) => <li key={pt}>{pt}</li>)}</ul>
+              <p className="org">{item.org}</p>
+              <ul>{item.points.map((point) => <li key={point}>{point}</li>)}</ul>
             </div>
           ))}
         </section>
 
         <section id="education" className="section container">
           <h2><span className="grad-text">Education</span></h2>
-          {cv.education.map((ed) => (
-            <div className="job" key={ed.degree}>
-              <div className="job-head"><h3>{ed.degree}</h3><span className="period">{ed.period}</span></div>
-              <p className="org">{ed.school}</p>
+          {cv.education.map((education) => (
+            <div className="job" key={education.degree}>
+              <div className="job-head"><h3>{education.degree}</h3><span className="period">{education.period}</span></div>
+              <p className="org">{education.school}</p>
             </div>
           ))}
         </section>
@@ -319,7 +372,9 @@ export default function Home() {
           {Object.entries(skills).map(([group, items]) => (
             <div className="skill-group" key={group}>
               <h3>{group}</h3>
-              <div className="tags">{items.map((s, i) => <span key={s} className={`tag tag-${["pink", "cyan", "amber", "violet", "green"][i % 5]}`}>{s}</span>)}</div>
+              <div className="tags">
+                {items.map((skill, i) => <span key={skill} className={`tag tag-${["pink", "cyan", "amber", "violet", "green"][i % 5]}`}>{skill}</span>)}
+              </div>
             </div>
           ))}
           <p className="muted certs">Certifications: UX/UI (Google) · GenAI (Infosys) · Data Analytics (Deloitte)</p>
