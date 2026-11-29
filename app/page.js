@@ -109,6 +109,13 @@ export default function Home() {
     [repos]
   );
 
+  const hostedRepos = useMemo(
+    () => repos
+      .filter((repo) => typeof repo.homepage === "string" && repo.homepage.trim())
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    [repos]
+  );
+
   const langBreakdown = useMemo(() => {
     const counts = {};
     repos.forEach((r) => {
@@ -195,6 +202,32 @@ export default function Home() {
               </article>
             ))}
           </div>
+
+          {hostedRepos.length > 0 && (
+            <div className="hosted-projects">
+              <h3>Hosted projects</h3>
+              <p className="muted small">Open a project to visit its live website.</p>
+              <div className="grid">
+                {hostedRepos.map((repo, i) => (
+                  <a
+                    key={repo.id}
+                    className={`card glow-${["pink", "cyan", "amber", "violet", "green"][i % 5]}`}
+                    href={repo.homepage.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Visit live website for ${repo.name}`}
+                  >
+                    <h3>{repo.name}</h3>
+                    <p>{repo.description || "Visit the live project website."}</p>
+                    <div className="tags">
+                      {repo.language && <span className="tag">{repo.language}</span>}
+                      <span className="tag tag-cyan">↗ Visit live project</span>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         <section id="github" className="section container">
