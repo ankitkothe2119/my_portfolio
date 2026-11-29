@@ -2,7 +2,7 @@
 
 Personal portfolio website of **Ankit Kothe**, a Software Engineer focused on backend development, cloud infrastructure, networking and Generative AI.
 
-**Live site:** https://my-portfolio-one-beryl-41.vercel.app/
+**Live site:**https://ankit-kothe.netlify.app/
 
 ## Features
 
